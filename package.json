@@ -1,0 +1,11 @@
+{
+  "name": "wc-meta-debugger-dev",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Helper scripts for developing the WC Meta Debugger WordPress plugin.",
+  "scripts": {
+    "lint": "composer run lint",
+    "lint:fix": "composer run lint:fix",
+    "package": "composer run package"
+  }
+}

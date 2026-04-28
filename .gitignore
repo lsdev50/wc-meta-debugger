@@ -1,0 +1,12 @@
+/vendor/
+/node_modules/
+/dist/
+/*.zip
+/.phpcs-cache
+/.idea/
+/.vscode/
+*.log
+*.tmp
+*.swp
+/.DS_Store
+/Thumbs.db
