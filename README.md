@@ -113,6 +113,7 @@ If ACF (free or Pro) is active, the plugin:
 This repository includes a local development scaffold around the existing `1.0.0` plugin codebase:
 
 - `composer.json` for WPCS and PHP compatibility tooling
+- `package.json` with WordPress-standard npm scripts via `@wordpress/scripts`
 - `phpcs.xml.dist` for project lint rules
 - `scripts/package-plugin.ps1` for building `dist/wc-meta-debugger.zip`
 - `.editorconfig` and `.gitignore` for local consistency

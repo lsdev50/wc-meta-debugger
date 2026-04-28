@@ -1,6 +1,6 @@
 {
   "name": "local/wc-meta-debugger",
-  "description": "Development tooling for the WC Meta Debugger WordPress plugin.",
+  "description": "Minimal WordPress plugin development tooling for WC Meta Debugger.",
   "type": "wordpress-plugin",
   "license": "GPL-2.0-or-later",
   "require": {
@@ -12,16 +12,13 @@
     "wp-coding-standards/wpcs": "^3.1"
   },
   "scripts": {
-    "lint": "phpcs --standard=phpcs.xml.dist",
-    "lint:fix": "phpcbf --standard=phpcs.xml.dist",
+    "lint:php": "phpcs --standard=phpcs.xml.dist",
+    "lint:fix:php": "phpcbf --standard=phpcs.xml.dist",
     "package": "powershell -ExecutionPolicy Bypass -File scripts/package-plugin.ps1"
   },
   "config": {
     "allow-plugins": {
       "dealerdirect/phpcodesniffer-composer-installer": true
-    },
-    "platform": {
-      "php": "8.1.0"
     }
   }
 }

@@ -37,14 +37,14 @@ final class Plugin {
 		// Load translations (ready for future .po files).
 		load_plugin_textdomain( WCMD_TEXT, false, dirname( plugin_basename( WCMD_FILE ) ) . '/languages' );
 
-		// Only load frontend tooling for administrators.
-		if ( ! $this->is_target_context() ) {
-			return;
-		}
-
-		( new Assets() )->register();
-		( new Frontend() )->register();
+		// AJAX handlers must be available on admin-ajax.php requests.
 		( new Ajax() )->register();
+
+		// Only load frontend tooling for administrators on the public site.
+		if ( $this->is_target_context() ) {
+			( new Assets() )->register();
+			( new Frontend() )->register();
+		}
 	}
 
 	/**

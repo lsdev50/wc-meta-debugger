@@ -1,11 +1,23 @@
 {
-  "name": "wc-meta-debugger-dev",
+  "name": "wc-meta-debugger",
   "private": true,
   "version": "1.0.0",
-  "description": "Helper scripts for developing the WC Meta Debugger WordPress plugin.",
+  "description": "Minimal WordPress plugin development scripts.",
   "scripts": {
-    "lint": "composer run lint",
-    "lint:fix": "composer run lint:fix",
+    "lint": "npm run lint:js && npm run lint:css && npm run lint:php",
+    "lint:js": "wp-scripts lint-js assets/js/*.js",
+    "lint:css": "wp-scripts lint-style assets/css/*.css",
+    "lint:php": "composer run lint:php",
+    "lint:fix": "npm run lint:fix:js && npm run lint:fix:css && npm run lint:fix:php",
+    "lint:fix:js": "wp-scripts lint-js assets/js/*.js --fix",
+    "lint:fix:css": "wp-scripts lint-style assets/css/*.css --fix",
+    "lint:fix:php": "composer run lint:fix:php",
+    "format": "wp-scripts format assets/js/*.js assets/css/*.css *.php includes/*.php",
+    "check-all": "npm run lint && npm run format",
+    "install-deps": "npm install && composer install",
     "package": "composer run package"
+  },
+  "devDependencies": {
+    "@wordpress/scripts": "^30.0.0"
   }
 }

@@ -3,6 +3,8 @@
 /dist/
 /*.zip
 /.phpcs-cache
+/.eslintcache
+/.stylelintcache
 /.idea/
 /.vscode/
 *.log

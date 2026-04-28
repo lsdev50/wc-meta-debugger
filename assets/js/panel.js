@@ -27,6 +27,7 @@
 		searchTimer: null,
 		activeIdx:   -1,
 		isLoading:   false,
+		requestId:   0,
 	};
 
 	/* =======================================================================
@@ -282,9 +283,7 @@
 	   ======================================================================= */
 
 	async function loadMeta() {
-		if ( state.isLoading ) {
-			return;
-		}
+		const requestId = ++state.requestId;
 		state.isLoading = true;
 
 		els.productCard.hidden = true;
@@ -300,6 +299,10 @@
 			const res  = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
 			const json = await res.json();
 
+			if ( requestId !== state.requestId ) {
+				return;
+			}
+
 			if ( ! json.success ) {
 				throw new Error( json.data || 'Request failed' );
 			}
@@ -312,11 +315,17 @@
 			renderMeta( meta );
 			setStatus( product.name + ' · ' + total + ' ' + 'keys' );
 		} catch ( err ) {
+			if ( requestId !== state.requestId ) {
+				return;
+			}
+
 			els.content.innerHTML = '';
 			els.content.appendChild( ce( 'div', { className: 'wcmd-error', textContent: '⚠ ' + err.message } ) );
 			setStatus( cfg.i18n.error_load );
 		} finally {
-			state.isLoading = false;
+			if ( requestId === state.requestId ) {
+				state.isLoading = false;
+			}
 		}
 	}
 
