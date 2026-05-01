@@ -72,6 +72,7 @@ class Assets {
 			'wcmdConfig',
 			[
 				'ajaxUrl'   => admin_url( 'admin-ajax.php' ),
+				'cssUrl'    => WCMD_URL . 'assets/css/panel.css',
 				'nonce'     => wp_create_nonce( Ajax::NONCE_KEY ),
 				'adminUrl'  => admin_url(),
 				'currentId' => $this->get_current_product_id(),

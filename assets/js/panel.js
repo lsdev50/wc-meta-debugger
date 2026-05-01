@@ -1,11 +1,7 @@
 /**
- * WC Meta Debugger — Panel Script
- * Version: 1.0.0
+ * WC Meta Debugger - Panel Script
+ * Version: 1.1.0
  * License: GPL-2.0-or-later
- *
- * Vanilla JS — no jQuery dependency.
- * IIFE module pattern — zero global pollution.
- * All DOM construction via createElement — no innerHTML for user data.
  */
 
 ( function ( cfg ) {
@@ -15,55 +11,89 @@
 		return;
 	}
 
-	/* =======================================================================
-	   STATE
-	   ======================================================================= */
+	const uiIds = [ 'wcmd-toggle', 'wcmd-overlay', 'wcmd-panel', 'wcmd-modal' ];
+	const supportsShadow = !! ( document.body && HTMLElement.prototype.attachShadow );
+	const host = document.createElement( 'div' );
+	host.id = 'wcmd-host';
+	let root = document;
+
+	if ( supportsShadow ) {
+		document.body.appendChild( host );
+		const shadow = host.attachShadow( { mode: 'open' } );
+		if ( cfg.cssUrl ) {
+			const cssLink = document.createElement( 'link' );
+			cssLink.rel = 'stylesheet';
+			cssLink.href = cfg.cssUrl;
+			shadow.appendChild( cssLink );
+		}
+		uiIds.forEach( id => {
+			const node = document.getElementById( id );
+			if ( node ) {
+				shadow.appendChild( node );
+			}
+		} );
+		root = shadow;
+	}
 
 	const state = {
-		productId:   0,
-		mode:        'all',
-		metaStore:   {}, // { [key]: rawValue }
-		acfGroups:   {}, // { [fieldName]: groupTitle }
+		productId: 0,
+		mode: 'all',
+		metaStore: {},
+		acfGroups: {},
 		searchTimer: null,
-		activeIdx:   -1,
-		isLoading:   false,
-		requestId:   0,
+		activeIdx: -1,
+		isLoading: false,
+		requestId: 0,
+		layout: 'right',
+		viewMode: 'raw',
+		filterComplex: false,
+		filterEmpty: false,
+		selectedPath: '',
+		selectedValue: null,
+		selectedType: 'null',
+		selectedLabel: '',
+		selectedToggle: null,
+		selectedBranch: null,
+		selectedEl: null,
 	};
 
-	/* =======================================================================
-	   DOM REFS
-	   ======================================================================= */
-
-	const qs  = ( sel, ctx ) => ( ctx || document ).querySelector( sel );
-	const qsa = ( sel, ctx ) => ( ctx || document ).querySelectorAll( sel );
-	const $id = id => document.getElementById( id );
+	const qs = ( sel, ctx ) => ( ctx || root ).querySelector( sel );
+	const qsa = ( sel, ctx ) => Array.from( ( ctx || root ).querySelectorAll( sel ) );
+	const $id = id => ( root.querySelector ? root.querySelector( '#' + id ) : document.getElementById( id ) );
 
 	const els = {
-		toggle:      $id( 'wcmd-toggle' ),
-		panel:       $id( 'wcmd-panel' ),
-		overlay:     $id( 'wcmd-overlay' ),
-		close:       qs( '.wcmd-close', $id( 'wcmd-panel' ) ),
-		search:      $id( 'wcmd-search' ),
+		toggle: $id( 'wcmd-toggle' ),
+		panel: $id( 'wcmd-panel' ),
+		overlay: $id( 'wcmd-overlay' ),
+		close: qs( '.wcmd-close', $id( 'wcmd-panel' ) ),
+		search: $id( 'wcmd-search' ),
 		searchClear: $id( 'wcmd-search-clear' ),
-		results:     $id( 'wcmd-search-results' ),
-		tabs:        qsa( '.wcmd-tab' ),
-		editLink:    $id( 'wcmd-edit-link' ),
+		results: $id( 'wcmd-search-results' ),
+		tabs: qsa( '.wcmd-tab' ),
+		editLink: $id( 'wcmd-edit-link' ),
 		productCard: $id( 'wcmd-product-card' ),
-		metaFilter:  $id( 'wcmd-meta-filter' ),
-		content:     $id( 'wcmd-content' ),
-		statusEl:    $id( 'wcmd-status' ),
-		expandAll:   $id( 'wcmd-expand-all' ),
+		metaFilter: $id( 'wcmd-meta-filter' ),
+		content: $id( 'wcmd-content' ),
+		statusEl: $id( 'wcmd-status' ),
+		expandAll: $id( 'wcmd-expand-all' ),
 		collapseAll: $id( 'wcmd-collapse-all' ),
-		modal:       $id( 'wcmd-modal' ),
-		modalClose:  $id( 'wcmd-panel' ) && qs( '.wcmd-modal-close', $id( 'wcmd-modal' ) ),
-		modalTitle:  $id( 'wcmd-modal-title' ),
-		modalValue:  $id( 'wcmd-modal-value' ),
-		modalCopy:   $id( 'wcmd-modal-copy' ),
+		dockRight: $id( 'wcmd-dock-right' ),
+		dockBottom: $id( 'wcmd-dock-bottom' ),
+		workspace: $id( 'wcmd-workspace' ),
+		inspector: $id( 'wcmd-inspector' ),
+		inspectorMeta: $id( 'wcmd-node-meta' ),
+		inspectorPreview: $id( 'wcmd-node-preview' ),
+		viewButtons: qsa( '.wcmd-segment', $id( 'wcmd-inspector' ) ),
+		modal: $id( 'wcmd-modal' ),
+		modalClose: qs( '.wcmd-modal-close', $id( 'wcmd-modal' ) ),
+		modalTitle: $id( 'wcmd-modal-title' ),
+		modalValue: $id( 'wcmd-modal-value' ),
+		modalCopy: $id( 'wcmd-modal-copy' ),
 	};
 
-	/* =======================================================================
-	   PANEL OPEN / CLOSE
-	   ======================================================================= */
+	if ( ! els.panel || ! els.content || ! els.toggle ) {
+		return;
+	}
 
 	function panelOpen() {
 		els.panel.classList.add( 'is-open' );
@@ -95,12 +125,17 @@
 		els.panel.classList.contains( 'is-open' ) ? panelClose() : panelOpen();
 	} );
 
-	els.close.addEventListener( 'click', panelClose );
-	els.overlay.addEventListener( 'click', panelClose );
+	if ( els.close ) {
+		els.close.addEventListener( 'click', panelClose );
+	}
+
+	if ( els.overlay ) {
+		els.overlay.addEventListener( 'click', panelClose );
+	}
 
 	document.addEventListener( 'keydown', function ( e ) {
 		const isMac = /Mac/.test( navigator.platform );
-		const mod   = isMac ? e.metaKey : e.ctrlKey;
+		const mod = isMac ? e.metaKey : e.ctrlKey;
 
 		if ( mod && e.shiftKey && e.key === 'D' ) {
 			e.preventDefault();
@@ -108,7 +143,7 @@
 		}
 
 		if ( e.key === 'Escape' ) {
-			if ( els.modal.classList.contains( 'is-open' ) ) {
+			if ( els.modal && els.modal.classList.contains( 'is-open' ) ) {
 				modalClose();
 				return;
 			}
@@ -118,19 +153,15 @@
 		}
 	} );
 
-	/* =======================================================================
-	   PRODUCT SEARCH
-	   ======================================================================= */
-
 	els.search.addEventListener( 'input', function () {
-		const q = this.value.trim();
-		els.searchClear.hidden = ! q;
+		const query = this.value.trim();
+		els.searchClear.hidden = ! query;
 		clearTimeout( state.searchTimer );
-		if ( q.length < 1 ) {
+		if ( query.length < 1 ) {
 			hideDropdown();
 			return;
 		}
-		state.searchTimer = setTimeout( () => fetchProducts( q ), 280 );
+		state.searchTimer = setTimeout( () => fetchProducts( query ), 240 );
 	} );
 
 	els.searchClear.addEventListener( 'click', () => {
@@ -160,25 +191,33 @@
 	} );
 
 	document.addEventListener( 'click', e => {
+		if ( supportsShadow ) {
+			if ( ! host.contains( e.target ) ) {
+				hideDropdown();
+			}
+			return;
+		}
+
 		if ( ! e.target.closest( '.wcmd-search-section' ) ) {
 			hideDropdown();
 		}
 	} );
 
 	function highlightResult( items ) {
-		items.forEach( ( el, i ) => {
-			el.classList.toggle( 'is-highlighted', i === state.activeIdx );
-			el.setAttribute( 'aria-selected', i === state.activeIdx ? 'true' : 'false' );
+		items.forEach( ( item, idx ) => {
+			item.classList.toggle( 'is-highlighted', idx === state.activeIdx );
+			item.setAttribute( 'aria-selected', idx === state.activeIdx ? 'true' : 'false' );
 		} );
 	}
 
 	async function fetchProducts( query ) {
 		const fd = buildFormData( { action: 'wcmd_search', search: query } );
 		try {
-			const res  = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
+			const res = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
 			const json = await res.json();
 			renderDropdown( json.success ? json.data : [] );
-		} catch {
+		} catch ( err ) {
+			void err;
 			renderDropdown( [] );
 		}
 	}
@@ -190,35 +229,35 @@
 		els.results.hidden = false;
 
 		if ( ! products.length ) {
-			const d = ce( 'div', { className: 'wcmd-no-results', textContent: cfg.i18n.no_products } );
-			els.results.appendChild( d );
+			els.results.appendChild( ce( 'div', { className: 'wcmd-no-results', textContent: cfg.i18n.no_products || 'No products found' } ) );
 			return;
 		}
 
-		products.forEach( p => {
+		products.forEach( product => {
 			const item = ce( 'div', {
 				className: 'wcmd-result-item',
 				role: 'option',
 				'aria-selected': 'false',
 			} );
 
-			const body  = ce( 'div', { className: 'wcmd-result-body' } );
-			const title = ce( 'div', { className: 'wcmd-result-title', textContent: p.title } );
-			const meta  = ce( 'div', {
-				className: 'wcmd-result-meta',
-				textContent: '#' + p.id + ( p.sku ? ' · SKU: ' + p.sku : '' ) + ( p.status !== 'publish' ? ' · ' + p.status : '' ),
-			} );
-			body.append( title, meta );
+			const body = ce( 'div', { className: 'wcmd-result-body' } );
+			body.append(
+				ce( 'div', { className: 'wcmd-result-title', textContent: product.title } ),
+				ce( 'div', {
+					className: 'wcmd-result-meta',
+					textContent: '#' + product.id + ( product.sku ? ' | SKU: ' + product.sku : '' ) + ( product.status !== 'publish' ? ' | ' + product.status : '' ),
+				} )
+			);
 
 			const badge = ce( 'span', {
-				className: 'wcmd-result-badge ' + ( p.type || '' ),
-				textContent: p.type || 'product',
+				className: 'wcmd-result-badge ' + ( product.type || '' ),
+				textContent: product.type || 'product',
 			} );
 
 			item.append( body, badge );
 			item.addEventListener( 'click', () => {
-				selectProduct( p.id );
-				els.search.value      = p.title + ' (#' + p.id + ')' + ( p.sku ? '  SKU: ' + p.sku : '' );
+				selectProduct( product.id );
+				els.search.value = product.title + ' (#' + product.id + ')' + ( product.sku ? ' SKU: ' + product.sku : '' );
 				els.searchClear.hidden = false;
 				hideDropdown();
 			} );
@@ -233,41 +272,36 @@
 		state.activeIdx = -1;
 	}
 
-	/* =======================================================================
-	   AUTO LOAD
-	   ======================================================================= */
-
 	async function loadFirstProduct() {
-		const fd   = buildFormData( { action: 'wcmd_search', search: '' } );
+		const fd = buildFormData( { action: 'wcmd_search', search: '' } );
 		try {
-			const res  = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
+			const res = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
 			const json = await res.json();
 			if ( json.success && json.data.length ) {
 				selectProduct( json.data[ 0 ].id );
 			} else {
-				setStatus( cfg.i18n.no_products );
+				setStatus( cfg.i18n.no_products || 'No products found' );
 			}
-		} catch {
-			setStatus( cfg.i18n.error_load );
+		} catch ( err ) {
+			void err;
+			setStatus( cfg.i18n.error_load || 'Error loading meta' );
 		}
 	}
 
 	function selectProduct( id ) {
-		state.productId       = id;
-		els.editLink.href     = cfg.adminUrl + 'post.php?post=' + id + '&action=edit';
-		els.metaFilter.value  = '';
+		state.productId = id;
+		els.editLink.href = cfg.adminUrl + 'post.php?post=' + id + '&action=edit';
+		els.metaFilter.value = '';
+		state.filterComplex = false;
+		state.filterEmpty = false;
 		loadMeta();
 	}
 
-	/* =======================================================================
-	   TABS
-	   ======================================================================= */
-
 	els.tabs.forEach( tab => {
 		tab.addEventListener( 'click', function () {
-			els.tabs.forEach( t => {
-				t.classList.remove( 'active' );
-				t.setAttribute( 'aria-selected', 'false' );
+			els.tabs.forEach( btn => {
+				btn.classList.remove( 'active' );
+				btn.setAttribute( 'aria-selected', 'false' );
 			} );
 			this.classList.add( 'active' );
 			this.setAttribute( 'aria-selected', 'true' );
@@ -278,25 +312,29 @@
 		} );
 	} );
 
-	/* =======================================================================
-	   LOAD META (AJAX)
-	   ======================================================================= */
-
 	async function loadMeta() {
 		const requestId = ++state.requestId;
 		state.isLoading = true;
+		state.selectedPath = '';
+		state.selectedValue = null;
+		state.selectedType = 'null';
+		state.selectedLabel = '';
+		state.selectedToggle = null;
+		state.selectedBranch = null;
+		clearSelectedNode();
+		renderInspectorEmpty();
 
 		els.productCard.hidden = true;
-		els.content.innerHTML  = buildSkeletonHTML();
+		els.content.innerHTML = buildSkeletonHTML();
 
 		const fd = buildFormData( {
-			action:     'wcmd_fetch',
+			action: 'wcmd_fetch',
 			product_id: state.productId,
-			mode:       state.mode,
+			mode: state.mode,
 		} );
 
 		try {
-			const res  = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
+			const res = await fetch( cfg.ajaxUrl, { method: 'POST', body: fd } );
 			const json = await res.json();
 
 			if ( requestId !== state.requestId ) {
@@ -307,21 +345,23 @@
 				throw new Error( json.data || 'Request failed' );
 			}
 
-			const { product, meta, acf_groups, total } = json.data;
-			state.metaStore = meta;
-			state.acfGroups = acf_groups || {};
+			const data = json.data || {};
+			state.metaStore = data.meta || {};
+			state.acfGroups = data.acf_groups || {};
 
-			renderProductCard( product );
-			renderMeta( meta );
-			setStatus( product.name + ' · ' + total + ' ' + 'keys' );
+			renderProductCard( data.product || {} );
+			renderMeta( state.metaStore );
+			setStatus( ( data.product && data.product.name ? data.product.name : 'Ready' ) + ' | ' + ( data.total || 0 ) + ' keys' );
 		} catch ( err ) {
 			if ( requestId !== state.requestId ) {
 				return;
 			}
-
 			els.content.innerHTML = '';
-			els.content.appendChild( ce( 'div', { className: 'wcmd-error', textContent: '⚠ ' + err.message } ) );
-			setStatus( cfg.i18n.error_load );
+			els.content.appendChild( ce( 'div', {
+				className: 'wcmd-error',
+				textContent: 'Warning: ' + ( err && err.message ? err.message : 'Unknown error' ),
+			} ) );
+			setStatus( cfg.i18n.error_load || 'Error loading meta' );
 		} finally {
 			if ( requestId === state.requestId ) {
 				state.isLoading = false;
@@ -329,66 +369,56 @@
 		}
 	}
 
-	/* =======================================================================
-	   SKELETON
-	   ======================================================================= */
-
 	function buildSkeletonHTML() {
-		const items = [
+		return [
 			'<div class="wcmd-skeleton wcmd-skel--card"></div>',
 			'<div class="wcmd-skeleton wcmd-skel--cat"></div>',
 			'<div class="wcmd-skeleton wcmd-skel--item" style="width:82%"></div>',
 			'<div class="wcmd-skeleton wcmd-skel--item" style="width:67%"></div>',
-			'<div class="wcmd-skeleton wcmd-skel--item" style="width:90%"></div>',
-			'<div class="wcmd-skeleton wcmd-skel--cat" style="margin-top:12px"></div>',
-			'<div class="wcmd-skeleton wcmd-skel--item" style="width:55%"></div>',
-			'<div class="wcmd-skeleton wcmd-skel--item" style="width:73%"></div>',
-		];
-		return items.join( '' );
+			'<div class="wcmd-skeleton wcmd-skel--item" style="width:90%"></div>'
+		].join( '' );
 	}
-
-	/* =======================================================================
-	   PRODUCT CARD
-	   ======================================================================= */
 
 	function renderProductCard( product ) {
 		els.productCard.innerHTML = '';
 
 		if ( product.thumb ) {
-			const img = ce( 'img', {
+			els.productCard.appendChild( ce( 'img', {
 				className: 'wcmd-card-thumb',
-				src:       product.thumb,
-				alt:       '',
-				loading:   'lazy',
-			} );
-			els.productCard.appendChild( img );
+				src: product.thumb,
+				alt: '',
+				loading: 'lazy',
+			} ) );
 		} else {
-			const ph = ce( 'div', { className: 'wcmd-card-thumb-placeholder' } );
-			ph.innerHTML = svgIcon( 'image', 18 );
-			els.productCard.appendChild( ph );
+			const placeholder = ce( 'div', { className: 'wcmd-card-thumb-placeholder' } );
+			placeholder.innerHTML = svgIcon( 'image', 18 );
+			els.productCard.appendChild( placeholder );
 		}
 
-		const body    = ce( 'div', { className: 'wcmd-card-body' } );
-		const nameEl  = ce( 'div', { className: 'wcmd-card-name', textContent: product.name } );
-		const sub     = ce( 'div', { className: 'wcmd-card-sub' } );
-		const dot     = ce( 'span', { className: 'wcmd-stock-dot ' + ( product.stock || 'instock' ) } );
-		const subText = ce( 'span', {
-			textContent: 'ID ' + product.id + ' · ' + product.type + ( product.sku ? ' · ' + product.sku : '' ),
-		} );
-		sub.append( dot, subText );
-		body.append( nameEl, sub );
+		const body = ce( 'div', { className: 'wcmd-card-body' } );
+		body.append(
+			ce( 'div', { className: 'wcmd-card-name', textContent: product.name || '' } ),
+			buildCardSub( product )
+		);
 		els.productCard.appendChild( body );
 
 		const priceEl = ce( 'div', { className: 'wcmd-card-price' } );
-		priceEl.innerHTML = product.price_html || '—'; // WC price HTML — already sanitised server-side.
+		priceEl.innerHTML = product.price_html || '-';
 		els.productCard.appendChild( priceEl );
 
 		els.productCard.hidden = false;
 	}
 
-	/* =======================================================================
-	   META RENDER
-	   ======================================================================= */
+	function buildCardSub( product ) {
+		const sub = ce( 'div', { className: 'wcmd-card-sub' } );
+		sub.append(
+			ce( 'span', { className: 'wcmd-stock-dot ' + ( product.stock || 'instock' ) } ),
+			ce( 'span', {
+				textContent: 'ID ' + ( product.id || '' ) + ' | ' + ( product.type || '' ) + ( product.sku ? ' | ' + product.sku : '' ),
+			} )
+		);
+		return sub;
+	}
 
 	function renderMeta( meta ) {
 		els.content.innerHTML = '';
@@ -396,420 +426,711 @@
 
 		if ( ! keys.length ) {
 			const empty = ce( 'div', { className: 'wcmd-empty' } );
-			empty.innerHTML = '<span class="wcmd-empty__icon">∅</span><p class="wcmd-empty__title">No metadata</p><p>' + cfg.i18n.no_meta + '</p>';
+			empty.innerHTML = '<span class="wcmd-empty__icon">0</span><p class="wcmd-empty__title">No metadata</p><p>' + ( cfg.i18n.no_meta || 'No metadata for this mode.' ) + '</p>';
 			els.content.appendChild( empty );
+			renderInspectorEmpty();
 			return;
 		}
 
-		const cats = categoriseKeys( keys );
-
-		Object.entries( cats ).forEach( ( [ catId, cat ] ) => {
-			if ( ! cat.keys.length ) {
-				return;
+		const categories = categoriseKeys( keys );
+		Object.keys( categories ).forEach( key => {
+			if ( categories[ key ].keys.length ) {
+				els.content.appendChild( buildCategoryEl( categories[ key ] ) );
 			}
-			els.content.appendChild( buildCategoryEl( cat ) );
 		} );
 
-		attachCopyBtns( els.content );
+		applyMetaFilters();
 	}
 
-	/**
-	 * Categorise keys into woocommerce / acf / postmeta / other.
-	 */
 	function categoriseKeys( keys ) {
-		const cats = {
-			woocommerce: { label: 'WooCommerce', abbr: 'WOO', mod: 'woo',      keys: [] },
-			acf:         { label: 'ACF Fields',  abbr: 'ACF', mod: 'acf',      keys: [] },
-			postmeta:    { label: 'Post Meta',   abbr: 'PM',  mod: 'postmeta', keys: [] },
-			other:       { label: 'Other',        abbr: '…',   mod: 'other',    keys: [] },
+		const categories = {
+			woocommerce: { label: 'WooCommerce', abbr: 'WOO', mod: 'woo', keys: [] },
+			acf: { label: 'ACF Fields', abbr: 'ACF', mod: 'acf', keys: [] },
+			postmeta: { label: 'Post Meta', abbr: 'PM', mod: 'postmeta', keys: [] },
+			other: { label: 'Other', abbr: 'ETC', mod: 'other', keys: [] },
 		};
 
 		const acfFieldNames = new Set( Object.keys( state.acfGroups ) );
 
 		keys.forEach( key => {
 			if ( acfFieldNames.has( key ) ) {
-				cats.acf.keys.push( key );
+				categories.acf.keys.push( key );
 			} else if ( key.startsWith( '_' ) ) {
-				cats.woocommerce.keys.push( key );
-			} else if ( /^[a-z][a-z0-9_]*$/.test( key ) ) {
-				cats.postmeta.keys.push( key );
+				categories.woocommerce.keys.push( key );
+			} else if ( /^[a-z][a-z0-9_]*$/i.test( key ) ) {
+				categories.postmeta.keys.push( key );
 			} else {
-				cats.other.keys.push( key );
+				categories.other.keys.push( key );
 			}
 		} );
 
-		return cats;
+		return categories;
 	}
 
-	function buildCategoryEl( cat ) {
-		const section = ce( 'div', { className: 'wcmd-category' } );
-
-		// Header
-		const header  = ce( 'div', {
-			className:      'wcmd-cat-header',
-			role:           'button',
-			tabIndex:       '0',
+	function buildCategoryEl( category ) {
+		const section = ce( 'section', { className: 'wcmd-category' } );
+		const header = ce( 'div', {
+			className: 'wcmd-cat-header',
+			role: 'button',
+			tabIndex: '0',
 			'aria-expanded': 'true',
 		} );
 
-		const icon    = ce( 'div', { className: 'wcmd-cat-icon wcmd-cat-icon--' + cat.mod, textContent: cat.abbr } );
-		const label   = ce( 'span', { className: 'wcmd-cat-label', textContent: cat.label } );
-		const count   = ce( 'span', { className: 'wcmd-cat-count', textContent: cat.keys.length } );
 		const chevron = ce( 'span', { className: 'wcmd-cat-chevron' } );
 		chevron.innerHTML = svgIcon( 'chevron-down', 14 );
+		header.append(
+			ce( 'div', { className: 'wcmd-cat-icon wcmd-cat-icon--' + category.mod, textContent: category.abbr } ),
+			ce( 'span', { className: 'wcmd-cat-label', textContent: category.label } ),
+			ce( 'span', { className: 'wcmd-cat-count', textContent: String( category.keys.length ) } ),
+			chevron
+		);
 
-		header.append( icon, label, count, chevron );
+		const body = ce( 'div', { className: 'wcmd-cat-body wcmd-meta-list' } );
+		category.keys.forEach( key => {
+			body.appendChild( buildMetaRow( key, state.metaStore[ key ] ) );
+		} );
 
-		const toggleCat = () => {
-			const isCollapsed = section.classList.toggle( 'is-collapsed' );
-			header.setAttribute( 'aria-expanded', String( ! isCollapsed ) );
+		const toggle = () => {
+			const collapsed = section.classList.toggle( 'is-collapsed' );
+			header.setAttribute( 'aria-expanded', collapsed ? 'false' : 'true' );
 		};
-
-		header.addEventListener( 'click', toggleCat );
+		header.addEventListener( 'click', toggle );
 		header.addEventListener( 'keydown', e => {
 			if ( e.key === 'Enter' || e.key === ' ' ) {
 				e.preventDefault();
-				toggleCat();
+				toggle();
 			}
 		} );
-
-		// Body
-		const body = ce( 'div', { className: 'wcmd-cat-body wcmd-meta-list' } );
-		cat.keys.forEach( key => body.appendChild( buildMetaRow( key, state.metaStore[ key ] ) ) );
 
 		section.append( header, body );
 		return section;
 	}
 
-	/* =======================================================================
-	   META ROW
-	   ======================================================================= */
-
 	function buildMetaRow( key, value ) {
-		const type      = getType( value );
-		const isComplex = type === 'array' || type === 'object';
-
+		const type = getType( value );
+		const path = key;
 		const row = ce( 'div', {
 			className: 'wcmd-meta-row',
 			'data-key': key,
+			'data-path': path,
 			'data-type': type,
+			'data-search': buildSearchText( path, value ),
+			'data-empty': isEmptyValue( value ) ? 'true' : 'false',
+			'data-complex': isComplexValue( value ) ? 'true' : 'false',
 		} );
 
-		// Key column
-		const keyCol  = ce( 'div', { className: 'wcmd-meta-key-col' } );
-		const keyEl   = ce( 'span', { className: 'wcmd-meta-key', textContent: key } );
-		const pill    = ce( 'span', { className: 'wcmd-type-pill wcmd-type-pill--' + type, textContent: type } );
-		keyCol.append( keyEl, pill );
+		const keyCol = ce( 'button', { className: 'wcmd-meta-key-col', type: 'button' } );
+		keyCol.append(
+			ce( 'span', { className: 'wcmd-meta-key', textContent: key } ),
+			ce( 'span', { className: 'wcmd-type-pill wcmd-type-pill--' + type, textContent: type } )
+		);
 
-		// Value column
 		const valCol = ce( 'div', { className: 'wcmd-meta-val-col' } );
+		const preview = ce( 'button', {
+			className: 'wcmd-meta-val-preview wcmd-val--' + type,
+			type: 'button',
+			textContent: summarizeValue( value, type ),
+			title: 'Inspect value',
+		} );
+		valCol.appendChild( preview );
 
-		if ( isComplex ) {
-			valCol.appendChild( buildTreeToggle( key, value ) );
-		} else {
-			const preview = ce( 'span', {
-				className: 'wcmd-meta-val-preview wcmd-val--' + type,
-				textContent: formatPrimitive( value, type ),
-				title:      cfg.i18n.expand || 'Click to view full value',
-			} );
-			preview.addEventListener( 'click', () => modalOpen( key, value ) );
-			valCol.appendChild( preview );
+		let branchWrap = null;
+		let branchToggle = null;
+
+		if ( isComplexValue( value ) ) {
+			const branch = buildTreeToggle( key, value, path, false );
+			branchWrap = branch.wrapper;
+			branchToggle = branch.toggle;
+			valCol.appendChild( branch.wrapper );
 		}
 
-		// Actions
 		const actions = ce( 'div', { className: 'wcmd-meta-actions' } );
-		const copyBtn = buildCopyBtn( JSON.stringify( value ) );
-		actions.appendChild( copyBtn );
+		actions.appendChild( buildCopyBtn( serializeValueForCopy( value ) ) );
+		actions.appendChild( buildMiniActionBtn( 'Path', () => copyText( path, els.copyPath ) ) );
+
+		const select = () => selectNode( path, value, key, branchToggle, branchWrap, row );
+		row.addEventListener( 'click', e => {
+			if ( e.target.closest( '.wcmd-tree-toggle' ) || e.target.closest( '.wcmd-copy-btn' ) ) {
+				return;
+			}
+			select();
+		} );
+		keyCol.addEventListener( 'click', select );
+		preview.addEventListener( 'click', select );
 
 		row.append( keyCol, valCol, actions );
 		return row;
 	}
 
-	/* =======================================================================
-	   SHOPIFY-STYLE TREE TOGGLE
-	   ======================================================================= */
-
-	function buildTreeToggle( key, value, isSub ) {
-		const type    = getType( value );
-		const count   = Array.isArray( value ) ? value.length : Object.keys( value ).length;
-		const label   = type === 'array' ? '[' + count + ' items]' : '{' + count + ' keys}';
-
-		const wrapper = ce( 'div' );
-
-		const toggleCls = 'wcmd-tree-toggle' + ( isSub ? ' wcmd-tree-toggle--sub' : '' );
-		const toggle    = ce( 'button', {
-			className:      toggleCls,
-			'aria-expanded': 'false',
-			'aria-label':   'Expand ' + key,
+	function buildTreeToggle( key, value, path, isSub ) {
+		const wrapper = ce( 'div', {
+			className: 'wcmd-tree-branch' + ( isSub ? ' wcmd-tree-branch--sub' : '' ),
+			'data-path': path,
 		} );
-		toggle.innerHTML = svgIcon( 'chevron-right', 11, 'wcmd-chevron' ) + label;
+		const toggle = ce( 'button', {
+			className: 'wcmd-tree-toggle' + ( isSub ? ' wcmd-tree-toggle--sub' : '' ),
+			type: 'button',
+			'aria-expanded': 'false',
+			'aria-label': 'Expand ' + key,
+		} );
+		toggle.innerHTML = svgIcon( 'chevron-right', 11, 'wcmd-chevron' ) + '<span>' + summarizeComplexValue( value ) + '</span>';
 
 		const body = ce( 'div', { className: 'wcmd-tree-body' } );
-		let built  = false;
+		let built = false;
 
 		toggle.addEventListener( 'click', e => {
 			e.stopPropagation();
 			const isOpen = body.classList.toggle( 'is-open' );
 			toggle.classList.toggle( 'is-open', isOpen );
-			toggle.setAttribute( 'aria-expanded', String( isOpen ) );
+			toggle.setAttribute( 'aria-expanded', isOpen ? 'true' : 'false' );
 			if ( isOpen && ! built ) {
-				body.appendChild( buildTree( value, 0 ) );
+				body.appendChild( buildTree( value, 0, path ) );
 				built = true;
 			}
 		} );
 
 		wrapper.append( toggle, body );
-		return wrapper;
+		return { wrapper, toggle, body };
 	}
 
-	/* =======================================================================
-	   RECURSIVE TREE (Shopify connector lines)
-	   ======================================================================= */
-
-	const MAX_DEPTH = 8;
-	const MAX_ITEMS = 100;
-
-	function buildTree( value, depth ) {
-		const root    = ce( 'div', { className: 'wcmd-tree-root' } );
-		const isArr   = Array.isArray( value );
+	function buildTree( value, depth, basePath ) {
+		const root = ce( 'div', { className: 'wcmd-tree-root' } );
+		const isArr = Array.isArray( value );
 		const entries = isArr
-			? value.slice( 0, MAX_ITEMS ).map( ( v, i ) => [ i, v ] )
-			: Object.entries( value ).slice( 0, MAX_ITEMS );
+			? value.slice( 0, 100 ).map( ( entry, idx ) => [ idx, entry ] )
+			: Object.entries( value ).slice( 0, 100 );
 
-		const totalEntries = isArr ? value.length : Object.keys( value ).length;
-
-		entries.forEach( ( [ k, v ] ) => {
-			const vType     = getType( v );
-			const isComplex = vType === 'array' || vType === 'object';
-
-			const node = ce( 'div', { className: 'wcmd-tree-node' } );
-			const row  = ce( 'div', { className: 'wcmd-tree-row' } );
-
-			const keySpan = ce( 'span', {
-				className:   'wcmd-tree-key',
-				textContent: isArr ? '[' + k + ']' : k,
+		entries.forEach( ( [ rawKey, childValue ] ) => {
+			const key = String( rawKey );
+			const path = isArr ? basePath + '[' + key + ']' : basePath + '.' + key;
+			const type = getType( childValue );
+			const node = ce( 'div', {
+				className: 'wcmd-tree-node',
+				'data-path': path,
+				'data-search': buildSearchText( path, childValue ),
+				'data-type': type,
+				'data-empty': isEmptyValue( childValue ) ? 'true' : 'false',
+				'data-complex': isComplexValue( childValue ) ? 'true' : 'false',
 			} );
-			const colon = ce( 'span', { className: 'wcmd-tree-colon', textContent: ':' } );
-			row.append( keySpan, colon );
+			const row = ce( 'div', { className: 'wcmd-tree-row' } );
+			const keyBtn = ce( 'button', {
+				className: 'wcmd-tree-key-btn',
+				type: 'button',
+				textContent: isArr ? '[' + key + ']' : key,
+			} );
+			const typePill = ce( 'span', { className: 'wcmd-type-pill wcmd-type-pill--' + type, textContent: type } );
+			row.append( keyBtn, typePill );
 
-			if ( isComplex && depth < MAX_DEPTH ) {
-				const subToggle = buildTreeToggle( String( k ), v, true );
-				row.appendChild( subToggle );
-				node.append( row );
-			} else if ( isComplex && depth >= MAX_DEPTH ) {
-				const maxEl = ce( 'span', {
-					className:   'wcmd-tree-val wcmd-val--null',
+			let branchWrap = null;
+			let branchToggle = null;
+
+			if ( isComplexValue( childValue ) && depth < 8 ) {
+				const branch = buildTreeToggle( key, childValue, path, true );
+				branchWrap = branch.wrapper;
+				branchToggle = branch.toggle;
+				row.appendChild( branch.wrapper );
+			} else if ( isComplexValue( childValue ) ) {
+				row.appendChild( ce( 'span', {
+					className: 'wcmd-tree-val wcmd-val--null',
 					textContent: cfg.i18n.max_depth || '[max depth]',
-				} );
-				row.appendChild( maxEl );
-				node.appendChild( row );
+				} ) );
 			} else {
-				const valSpan = ce( 'span', {
-					className:   'wcmd-tree-val wcmd-val--' + vType,
-					textContent: formatPrimitive( v, vType ),
-				} );
-				row.appendChild( valSpan );
-				node.appendChild( row );
+				row.appendChild( ce( 'button', {
+					className: 'wcmd-tree-val wcmd-tree-val-btn wcmd-val--' + type,
+					type: 'button',
+					textContent: summarizeValue( childValue, type ),
+				} ) );
 			}
 
+			const select = () => selectNode( path, childValue, key, branchToggle, branchWrap, node );
+			row.addEventListener( 'click', e => {
+				if ( e.target.closest( '.wcmd-tree-toggle' ) ) {
+					return;
+				}
+				select();
+			} );
+			keyBtn.addEventListener( 'click', select );
+
+			node.appendChild( row );
 			root.appendChild( node );
 		} );
-
-		if ( totalEntries > MAX_ITEMS ) {
-			const more = ce( 'span', {
-				className:   'wcmd-tree-more',
-				textContent: '… and ' + ( totalEntries - MAX_ITEMS ) + ' ' + ( cfg.i18n.more_items || 'more' ),
-			} );
-			root.appendChild( more );
-		}
 
 		return root;
 	}
 
-	/* =======================================================================
-	   META FILTER
-	   ======================================================================= */
+	function selectNode( path, value, label, toggleEl, branchEl, sourceEl ) {
+		state.selectedPath = path;
+		state.selectedValue = value;
+		state.selectedType = getType( value );
+		state.selectedLabel = label;
+		state.selectedToggle = toggleEl || null;
+		state.selectedBranch = branchEl || null;
+		clearSelectedNode();
+		if ( els.inspector ) {
+			els.inspector.hidden = false;
+		}
+		if ( sourceEl ) {
+			state.selectedEl = sourceEl;
+			sourceEl.classList.add( 'is-selected' );
+		}
+		renderInspector();
+	}
 
-	els.metaFilter.addEventListener( 'input', function () {
-		const q = this.value.trim().toLowerCase();
+	function clearSelectedNode() {
+		if ( state.selectedEl ) {
+			state.selectedEl.classList.remove( 'is-selected' );
+		}
+		state.selectedEl = null;
+	}
+
+	function renderInspectorEmpty() {
+		if ( els.inspector ) {
+			els.inspector.hidden = true;
+		}
+		els.inspectorMeta.innerHTML = '';
+		els.inspectorPreview.innerHTML = '';
+	}
+
+	function renderInspector() {
+		if ( ! state.selectedPath ) {
+			renderInspectorEmpty();
+			return;
+		}
+
+		els.inspectorMeta.innerHTML = '';
+
+		const meta = ce( 'div', { className: 'wcmd-node-meta-grid' } );
+		meta.append(
+			buildMetaStat( 'Path', state.selectedPath ),
+			buildMetaStat( 'Type', state.selectedType ),
+			buildMetaStat( 'Size', getValueSizeLabel( state.selectedValue ) )
+		);
+		els.inspectorMeta.appendChild( meta );
+
+		renderInspectorPreview();
+		updateViewButtons();
+	}
+
+	function buildMetaStat( label, value ) {
+		const stat = ce( 'div', { className: 'wcmd-node-stat' } );
+		stat.append(
+			ce( 'span', { className: 'wcmd-node-stat-label', textContent: label } ),
+			ce( 'code', { className: 'wcmd-node-stat-value', textContent: value } )
+		);
+		return stat;
+	}
+
+	function renderInspectorPreview() {
+		els.inspectorPreview.innerHTML = '';
+
+		const previewWrap = ce( 'div', { className: 'wcmd-preview-shell' } );
+		const header = ce( 'div', { className: 'wcmd-preview-header' } );
+		header.append(
+			ce( 'strong', { textContent: state.selectedLabel || state.selectedPath } ),
+			ce( 'span', { className: 'wcmd-preview-sub', textContent: describeViewMode() } )
+		);
+		previewWrap.appendChild( header );
+
+		if ( state.viewMode === 'rendered' ) {
+			previewWrap.appendChild( buildRenderedPreview() );
+		} else if ( state.viewMode === 'json' ) {
+			previewWrap.appendChild( buildCodeBlock( stringifyForDisplay( state.selectedValue ) ) );
+		} else {
+			previewWrap.appendChild( buildRawPreview() );
+		}
+
+		els.inspectorPreview.appendChild( previewWrap );
+	}
+
+	function buildRenderedPreview() {
+		if ( ! isHtmlString( state.selectedValue ) ) {
+			return ce( 'div', {
+				className: 'wcmd-preview-empty',
+				textContent: 'Rendered mode is available for HTML-like string values only.',
+			} );
+		}
+
+		const frame = ce( 'iframe', {
+			className: 'wcmd-preview-frame',
+			title: 'Rendered HTML preview',
+			sandbox: '',
+		} );
+		frame.srcdoc = String( state.selectedValue );
+		return frame;
+	}
+
+	function buildRawPreview() {
+		if ( isPrimitive( state.selectedValue ) ) {
+			return buildCodeBlock( String( state.selectedValue ) );
+		}
+		return buildCodeBlock( stringifyForDisplay( state.selectedValue ) );
+	}
+
+	function buildCodeBlock( text ) {
+		const pre = ce( 'pre', { className: 'wcmd-preview-code' } );
+		pre.textContent = text;
+		return pre;
+	}
+
+	function describeViewMode() {
+		if ( state.viewMode === 'rendered' ) {
+			return 'Rendered preview';
+		}
+		if ( state.viewMode === 'json' ) {
+			return 'Formatted JSON';
+		}
+		return 'Raw value';
+	}
+
+	els.metaFilter.addEventListener( 'input', applyMetaFilters );
+
+	function applyMetaFilters() {
+		const query = els.metaFilter.value.trim().toLowerCase();
 
 		qsa( '.wcmd-meta-row', els.content ).forEach( row => {
-			const key = ( row.dataset.key || '' ).toLowerCase();
-			const val = ( qs( '.wcmd-meta-val-col', row ) || {} ).textContent.toLowerCase();
-			row.classList.toggle( 'wcmd-meta-row--hidden', !! ( q && ! key.includes( q ) && ! val.includes( q ) ) );
+			const searchText = ( row.dataset.search || '' ).toLowerCase();
+			const matchesQuery = ! query || searchText.includes( query );
+			const show = matchesQuery;
+			row.classList.toggle( 'wcmd-meta-row--hidden', ! show );
 		} );
 
-		// Hide empty categories.
-		qsa( '.wcmd-category', els.content ).forEach( cat => {
-			const hasVisible = Array.from( qsa( '.wcmd-meta-row', cat ) ).some( r => ! r.classList.contains( 'wcmd-meta-row--hidden' ) );
-			cat.style.display = hasVisible ? '' : 'none';
+		qsa( '.wcmd-category', els.content ).forEach( category => {
+			const visible = qsa( '.wcmd-meta-row', category ).some( row => ! row.classList.contains( 'wcmd-meta-row--hidden' ) );
+			category.style.display = visible ? '' : 'none';
 		} );
-	} );
-
-	/* =======================================================================
-	   EXPAND / COLLAPSE ALL
-	   ======================================================================= */
+	}
 
 	els.expandAll.addEventListener( 'click', () => {
-		qsa( '.wcmd-category', els.content ).forEach( cat => {
-			cat.classList.remove( 'is-collapsed' );
-			const h = qs( '.wcmd-cat-header', cat );
-			if ( h ) { h.setAttribute( 'aria-expanded', 'true' ); }
+		qsa( '.wcmd-category', els.content ).forEach( category => {
+			category.classList.remove( 'is-collapsed' );
+			const header = qs( '.wcmd-cat-header', category );
+			if ( header ) {
+				header.setAttribute( 'aria-expanded', 'true' );
+			}
 		} );
+		openAllBranchToggles( els.content );
 	} );
 
 	els.collapseAll.addEventListener( 'click', () => {
-		qsa( '.wcmd-category', els.content ).forEach( cat => {
-			cat.classList.add( 'is-collapsed' );
-			const h = qs( '.wcmd-cat-header', cat );
-			if ( h ) { h.setAttribute( 'aria-expanded', 'false' ); }
+		qsa( '.wcmd-category', els.content ).forEach( category => {
+			category.classList.add( 'is-collapsed' );
+			const header = qs( '.wcmd-cat-header', category );
+			if ( header ) {
+				header.setAttribute( 'aria-expanded', 'false' );
+			}
 		} );
+		closeAllBranchToggles( els.content );
 	} );
 
-	/* =======================================================================
-	   COPY BUTTONS
-	   ======================================================================= */
-
-	function buildCopyBtn( jsonValue ) {
-		const btn = ce( 'button', { className: 'wcmd-copy-btn', title: 'Copy JSON', 'data-value': jsonValue } );
+	function buildCopyBtn( text ) {
+		const btn = ce( 'button', {
+			className: 'wcmd-copy-btn',
+			type: 'button',
+			title: 'Copy value',
+			'data-value': text,
+		} );
 		btn.innerHTML = svgIcon( 'copy', 10 ) + ' ' + ( cfg.i18n.copy || 'Copy' );
-		btn.addEventListener( 'click', function ( e ) {
+		btn.addEventListener( 'click', e => {
 			e.stopPropagation();
-			navigator.clipboard.writeText( this.dataset.value ).then( () => {
-				const orig = this.innerHTML;
-				this.textContent = cfg.i18n.copied || '✓ Copied';
-				this.classList.add( 'is-copied' );
-				setTimeout( () => { this.innerHTML = orig; this.classList.remove( 'is-copied' ); }, 1600 );
-			} );
+			copyText( btn.dataset.value || '', btn );
 		} );
 		return btn;
 	}
 
-	function attachCopyBtns( ctx ) {
-		// Already attached via buildCopyBtn — no-op kept for safety.
-		void ctx;
+	function buildMiniActionBtn( label, onClick ) {
+		const btn = ce( 'button', {
+			className: 'wcmd-copy-btn wcmd-copy-btn--mini',
+			type: 'button',
+			textContent: label,
+		} );
+		btn.addEventListener( 'click', e => {
+			e.stopPropagation();
+			onClick();
+		} );
+		return btn;
 	}
 
-	/* =======================================================================
-	   VALUE MODAL
-	   ======================================================================= */
+	function copyText( value, button ) {
+		navigator.clipboard.writeText( value ).then( () => {
+			if ( button ) {
+				flashButton( button, cfg.i18n.copied || 'Copied' );
+			}
+		} );
+	}
+
+	function flashButton( button, text ) {
+		if ( button.classList.contains( 'wcmd-xs-btn--icon' ) ) {
+			button.classList.add( 'is-copied' );
+			button.setAttribute( 'data-flash', text );
+			setTimeout( () => {
+				button.classList.remove( 'is-copied' );
+				button.removeAttribute( 'data-flash' );
+			}, 1400 );
+			return;
+		}
+
+		const originalHtml = button.innerHTML;
+		const originalText = button.textContent;
+		button.textContent = text;
+		button.classList.add( 'is-copied' );
+		setTimeout( () => {
+			if ( originalHtml ) {
+				button.innerHTML = originalHtml;
+			} else {
+				button.textContent = originalText;
+			}
+			button.classList.remove( 'is-copied' );
+		}, 1400 );
+	}
+
+	els.viewButtons.forEach( button => {
+		button.addEventListener( 'click', function () {
+			state.viewMode = this.dataset.view;
+			renderInspector();
+		} );
+	} );
+
+	function updateViewButtons() {
+		els.viewButtons.forEach( button => {
+			const active = button.dataset.view === state.viewMode;
+			button.classList.toggle( 'is-active', active );
+			button.setAttribute( 'aria-selected', active ? 'true' : 'false' );
+			if ( button.dataset.view === 'rendered' ) {
+				button.disabled = ! isHtmlString( state.selectedValue );
+			}
+		} );
+	}
+
+	function openAllBranchToggles( ctx ) {
+		let changed = true;
+		while ( changed ) {
+			changed = false;
+			qsa( '.wcmd-tree-toggle', ctx ).forEach( toggle => {
+				const body = toggle.nextElementSibling;
+				if ( body && ! body.classList.contains( 'is-open' ) ) {
+					toggle.click();
+					changed = true;
+				}
+			} );
+		}
+	}
+
+	function closeAllBranchToggles( ctx ) {
+		qsa( '.wcmd-tree-toggle.is-open', ctx ).forEach( toggle => {
+			const body = toggle.nextElementSibling;
+			if ( body && body.classList.contains( 'is-open' ) ) {
+				toggle.click();
+			}
+		} );
+	}
+
+	els.dockRight.addEventListener( 'click', () => applyLayout( 'right' ) );
+	els.dockBottom.addEventListener( 'click', () => applyLayout( 'bottom' ) );
+
+	function applyLayout( layout ) {
+		state.layout = layout;
+		els.panel.classList.toggle( 'is-bottom', layout === 'bottom' );
+		els.panel.classList.toggle( 'is-right', layout === 'right' );
+		els.dockRight.classList.toggle( 'is-active', layout === 'right' );
+		els.dockBottom.classList.toggle( 'is-active', layout === 'bottom' );
+		els.dockRight.setAttribute( 'aria-selected', layout === 'right' ? 'true' : 'false' );
+		els.dockBottom.setAttribute( 'aria-selected', layout === 'bottom' ? 'true' : 'false' );
+	}
 
 	function modalOpen( key, value ) {
-		els.modalTitle.textContent   = key;
-		els.modalValue.textContent   = JSON.stringify( value, null, 2 );
-		els.modalCopy.dataset.value  = JSON.stringify( value );
+		if ( ! els.modal ) {
+			return;
+		}
+		els.modalTitle.textContent = key;
+		els.modalValue.textContent = stringifyForDisplay( value );
+		els.modalCopy.dataset.value = stringifyForDisplay( value );
 		els.modal.classList.add( 'is-open' );
 		els.modal.setAttribute( 'aria-hidden', 'false' );
-		if ( els.modalClose ) { els.modalClose.focus(); }
+		if ( els.modalClose ) {
+			els.modalClose.focus();
+		}
 	}
 
 	function modalClose() {
+		if ( ! els.modal ) {
+			return;
+		}
 		els.modal.classList.remove( 'is-open' );
 		els.modal.setAttribute( 'aria-hidden', 'true' );
 	}
 
-	if ( els.modalClose ) { els.modalClose.addEventListener( 'click', modalClose ); }
+	if ( els.modalClose ) {
+		els.modalClose.addEventListener( 'click', modalClose );
+	}
 	if ( els.modalCopy ) {
 		els.modalCopy.addEventListener( 'click', function () {
-			navigator.clipboard.writeText( this.dataset.value ).then( () => {
-				const orig = this.textContent;
-				this.textContent = cfg.i18n.copied || '✓ Copied!';
-				setTimeout( () => { this.textContent = orig; }, 1500 );
-			} );
+			copyText( this.dataset.value || '', this );
 		} );
 	}
-	els.modal.addEventListener( 'click', e => {
-		if ( e.target === els.modal ) { modalClose(); }
-	} );
+	if ( els.modal ) {
+		els.modal.addEventListener( 'click', e => {
+			if ( e.target === els.modal ) {
+				modalClose();
+			}
+		} );
+	}
 
-	/* =======================================================================
-	   UTILITY
-	   ======================================================================= */
-
-	function getType( v ) {
-		if ( v === null || v === undefined ) { return 'null'; }
-		if ( Array.isArray( v ) )            { return 'array'; }
-		if ( typeof v === 'boolean' )        { return 'boolean'; }
-		if ( typeof v === 'number' )         { return 'number'; }
-		if ( typeof v === 'object' )         { return 'object'; }
+	function getType( value ) {
+		if ( value === null || value === undefined ) {
+			return 'null';
+		}
+		if ( Array.isArray( value ) ) {
+			return 'array';
+		}
+		if ( typeof value === 'boolean' ) {
+			return 'boolean';
+		}
+		if ( typeof value === 'number' ) {
+			return 'number';
+		}
+		if ( typeof value === 'object' ) {
+			return 'object';
+		}
 		return 'string';
 	}
 
-	function formatPrimitive( v, type ) {
-		if ( type === 'null' )    { return 'null'; }
-		if ( type === 'boolean' ) { return String( v ); }
-		if ( type === 'number' )  { return String( v ); }
-		const str = String( v );
-		return str.length > 80 ? str.substring( 0, 80 ) + '…' : str;
+	function buildSearchText( path, value ) {
+		return path + ' ' + serializeValueForCopy( value );
 	}
 
-	/**
-	 * createElement helper — sets properties/attributes from plain object.
-	 *
-	 * @param {string} tag
-	 * @param {Object} props
-	 * @returns {HTMLElement}
-	 */
+	function summarizeValue( value, type ) {
+		if ( isComplexValue( value ) ) {
+			return summarizeComplexValue( value );
+		}
+		if ( type === 'null' ) {
+			return 'null';
+		}
+		if ( type === 'boolean' || type === 'number' ) {
+			return String( value );
+		}
+		const str = String( value );
+		return str.length > 96 ? str.slice( 0, 96 ) + '...' : str;
+	}
+
+	function summarizeComplexValue( value ) {
+		if ( Array.isArray( value ) ) {
+			return '[' + value.length + ' items]';
+		}
+		return '{' + Object.keys( value || {} ).length + ' keys}';
+	}
+
+	function stringifyForDisplay( value ) {
+		if ( typeof value === 'string' ) {
+			return value;
+		}
+		try {
+			return JSON.stringify( value, null, 2 );
+		} catch ( err ) {
+			void err;
+			return String( value );
+		}
+	}
+
+	function serializeValueForCopy( value ) {
+		if ( typeof value === 'string' ) {
+			return value;
+		}
+		return stringifyForDisplay( value );
+	}
+
+	function getValueSizeLabel( value ) {
+		if ( Array.isArray( value ) ) {
+			return value.length + ' items';
+		}
+		if ( value && typeof value === 'object' ) {
+			return Object.keys( value ).length + ' keys';
+		}
+		if ( typeof value === 'string' ) {
+			return value.length + ' chars';
+		}
+		return '1 value';
+	}
+
+	function isHtmlString( value ) {
+		return typeof value === 'string' && /<([a-z][^\/\0>\x20\t\r\n\f]*)[\s\S]*>/i.test( value );
+	}
+
+	function isPrimitive( value ) {
+		return value === null || [ 'string', 'number', 'boolean', 'undefined' ].includes( typeof value );
+	}
+
+	function isComplexValue( value ) {
+		return Array.isArray( value ) || ( !! value && typeof value === 'object' );
+	}
+
+	function isEmptyValue( value ) {
+		if ( value === null || value === undefined || value === '' ) {
+			return true;
+		}
+		if ( Array.isArray( value ) ) {
+			return value.length === 0;
+		}
+		if ( typeof value === 'object' ) {
+			return Object.keys( value ).length === 0;
+		}
+		return false;
+	}
+
 	function ce( tag, props ) {
 		const el = document.createElement( tag );
-		if ( ! props ) { return el; }
-		for ( const [ k, v ] of Object.entries( props ) ) {
-			if ( k === 'textContent' || k === 'className' || k === 'src' || k === 'alt' || k === 'title' || k === 'href' || k === 'type' || k === 'tabIndex' || k === 'loading' ) {
-				el[ k ] = v;
-			} else {
-				el.setAttribute( k, v );
-			}
+		if ( ! props ) {
+			return el;
 		}
+		Object.entries( props ).forEach( ( [ key, value ] ) => {
+			if ( [ 'textContent', 'className', 'src', 'alt', 'title', 'href', 'type', 'tabIndex', 'loading', 'sandbox' ].includes( key ) ) {
+				el[ key ] = value;
+			} else {
+				el.setAttribute( key, value );
+			}
+		} );
 		return el;
 	}
 
-	/**
-	 * Build a FormData object with nonce pre-filled.
-	 *
-	 * @param {Object} fields
-	 * @returns {FormData}
-	 */
 	function buildFormData( fields ) {
 		const fd = new FormData();
 		fd.append( 'nonce', cfg.nonce );
-		for ( const [ k, v ] of Object.entries( fields ) ) {
-			fd.append( k, v );
-		}
+		Object.entries( fields ).forEach( ( [ key, value ] ) => {
+			fd.append( key, value );
+		} );
 		return fd;
 	}
 
-	function setStatus( msg ) {
-		els.statusEl.textContent = msg + ' · ' + ( cfg.i18n.toggle_hint || 'Ctrl+Shift+D' );
+	function setStatus( message ) {
+		els.statusEl.textContent = message + ' | ' + ( cfg.i18n.toggle_hint || 'Ctrl+Shift+D' );
 	}
 
-	// ── SVG icons (Lucide MIT) — safe hardcoded strings ──────────────────────
+	function cssEscape( value ) {
+		if ( window.CSS && typeof window.CSS.escape === 'function' ) {
+			return window.CSS.escape( value );
+		}
+		return value.replace( /"/g, '\\"' );
+	}
+
 	const ICONS = {
-		'bug':           '<path d="M12 2a2 2 0 0 1 2 2c0 .74-.4 1.39-1 1.73V7h1a7 7 0 0 1 7 7h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1v1a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-1H2a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1h1a7 7 0 0 1 7-7h1V5.73c-.6-.34-1-.99-1-1.73a2 2 0 0 1 2-2z"/><path d="M7 14h.01"/><path d="M17 14h.01"/>',
-		'x':             '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
-		'search':        '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
-		'copy':          '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
-		'external-link': '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
-		'image':         '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
+		search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
+		copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+		image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/>',
 		'chevron-right': '<polyline points="9 18 15 12 9 6"/>',
-		'chevron-down':  '<polyline points="6 9 12 15 18 9"/>',
-		'chevrons-down': '<polyline points="7 13 12 18 17 13"/><polyline points="7 6 12 11 17 6"/>',
-		'chevrons-up':   '<polyline points="17 11 12 6 7 11"/><polyline points="17 18 12 13 7 18"/>',
-		'filter':        '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
+		'chevron-down': '<polyline points="6 9 12 15 18 9"/>'
 	};
 
 	function svgIcon( name, size, extraClass ) {
 		const inner = ICONS[ name ] || '';
-		const cls   = extraClass ? ' class="' + extraClass + '"' : '';
+		const cls = extraClass ? ' class="' + extraClass + '"' : '';
 		return '<svg' + cls + ' xmlns="http://www.w3.org/2000/svg" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
 	}
 
-	/* =======================================================================
-	   INIT
-	   ======================================================================= */
+	applyLayout( 'right' );
+	renderInspectorEmpty();
 
-	// If we're already on a product page, preload silently.
 	if ( cfg.currentId ) {
 		selectProduct( cfg.currentId );
 	}
 
+	window.wcmdModalOpen = modalOpen;
 } )( window.wcmdConfig || null );

@@ -64,13 +64,36 @@ class Frontend {
 
 			<?php $this->render_filter_row(); ?>
 
-			<div
-				id="wcmd-content"
-				class="wcmd-content"
-				role="region"
-				aria-label="<?php esc_attr_e( 'Meta data', WCMD_TEXT ); ?>"
-				aria-live="polite"
-			></div>
+			<div id="wcmd-workspace" class="wcmd-workspace">
+				<div class="wcmd-explorer-pane">
+					<div
+						id="wcmd-content"
+						class="wcmd-content"
+						role="region"
+						aria-label="<?php esc_attr_e( 'Meta data', WCMD_TEXT ); ?>"
+						aria-live="polite"
+					></div>
+				</div>
+
+				<aside
+					id="wcmd-inspector"
+					class="wcmd-inspector"
+					aria-label="<?php esc_attr_e( 'Selected value inspector', WCMD_TEXT ); ?>"
+					hidden
+				>
+					<div class="wcmd-inspector-topbar">
+						<div class="wcmd-segmented" role="tablist" aria-label="<?php esc_attr_e( 'Value view mode', WCMD_TEXT ); ?>">
+							<button id="wcmd-view-raw" class="wcmd-segment is-active" data-view="raw" role="tab" aria-selected="true" title="<?php esc_attr_e( 'Raw value', WCMD_TEXT ); ?>" aria-label="<?php esc_attr_e( 'Raw value', WCMD_TEXT ); ?>"><?php echo $this->icon( 'scan-search', 14 ); // phpcs:ignore WordPress.Security.EscapeOutput ?></button>
+							<button id="wcmd-view-rendered" class="wcmd-segment" data-view="rendered" role="tab" aria-selected="false" title="<?php esc_attr_e( 'Rendered HTML', WCMD_TEXT ); ?>" aria-label="<?php esc_attr_e( 'Rendered HTML', WCMD_TEXT ); ?>"><?php echo $this->icon( 'eye', 14 ); // phpcs:ignore WordPress.Security.EscapeOutput ?></button>
+							<button id="wcmd-view-json" class="wcmd-segment" data-view="json" role="tab" aria-selected="false" title="<?php esc_attr_e( 'JSON view', WCMD_TEXT ); ?>" aria-label="<?php esc_attr_e( 'JSON view', WCMD_TEXT ); ?>"><?php echo $this->icon( 'code-2', 14 ); // phpcs:ignore WordPress.Security.EscapeOutput ?></button>
+						</div>
+					</div>
+
+					<div id="wcmd-node-meta" class="wcmd-node-meta"></div>
+
+					<div id="wcmd-node-preview" class="wcmd-node-preview"></div>
+				</aside>
+			</div>
 
 			<?php $this->render_footer(); ?>
 		</aside>
@@ -118,6 +141,10 @@ class Frontend {
 				</div>
 			</div>
 			<div class="wcmd-header-actions">
+				<div class="wcmd-dock-switch" role="tablist" aria-label="<?php esc_attr_e( 'Panel dock position', WCMD_TEXT ); ?>">
+					<button id="wcmd-dock-right" class="wcmd-dock-btn is-active" data-layout="right" role="tab" aria-selected="true" title="<?php esc_attr_e( 'Dock right', WCMD_TEXT ); ?>" aria-label="<?php esc_attr_e( 'Dock right', WCMD_TEXT ); ?>"><?php echo $this->icon( 'panel-right', 14 ); // phpcs:ignore WordPress.Security.EscapeOutput ?></button>
+					<button id="wcmd-dock-bottom" class="wcmd-dock-btn" data-layout="bottom" role="tab" aria-selected="false" title="<?php esc_attr_e( 'Dock bottom', WCMD_TEXT ); ?>" aria-label="<?php esc_attr_e( 'Dock bottom', WCMD_TEXT ); ?>"><?php echo $this->icon( 'panel-bottom', 14 ); // phpcs:ignore WordPress.Security.EscapeOutput ?></button>
+				</div>
 				<a
 					id="wcmd-edit-link"
 					class="wcmd-edit-btn"
@@ -245,6 +272,15 @@ class Frontend {
 			'x'   => '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
 			'search' => '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>',
 			'copy'   => '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+			'eye'    => '<path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/>',
+			'code-2' => '<path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/>',
+			'braces' => '<path d="M8 3H7a2 2 0 0 0-2 2v3a3 3 0 0 1-3 3 3 3 0 0 1 3 3v3a2 2 0 0 0 2 2h1"/><path d="M16 3h1a2 2 0 0 1 2 2v3a3 3 0 0 0 3 3 3 3 0 0 0-3 3v3a2 2 0 0 1-2 2h-1"/>',
+			'route'  => '<circle cx="6" cy="19" r="2"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7H6.5a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="2"/>',
+			'circle-off' => '<path d="m2 2 20 20"/><path d="M8.5 4.5A9.95 9.95 0 0 1 12 4a8 8 0 1 1-8 8c0-1.25.29-2.44.8-3.5"/>',
+			'panel-right' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+			'panel-bottom' => '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 15h18"/>',
+			'scan-search' => '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="11" cy="11" r="4"/><path d="m16 16 5 5"/>',
+			'fold-vertical' => '<path d="M12 3v18"/><path d="m16 15-4 4-4-4"/><path d="m16 9-4-4-4 4"/>',
 			'external-link' => '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
 			'filter' => '<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/>',
 			'chevron-right' => '<polyline points="9 18 15 12 9 6"/>',
